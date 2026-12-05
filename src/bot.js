@@ -6,7 +6,7 @@ import { extractBalances, extractTickerPrice, portfolioValue } from "./portfolio
 import { buildOrder, decide } from "./strategy.js";
 import { appendSnapshot, ensureLogDir, readPreviousSnapshot } from "./storage.js";
 import { addDust, loadDustBank, saveDustBank, subtractDust } from "./dustBank.js";
-import { loadInstrumentRules, roundDownQuantity } from "./instrumentRules.js";
+import { isOrderBelowMinNotional, loadInstrumentRules, roundDownQuantity } from "./instrumentRules.js";
 import { applyMakerPricesToPlan } from "./makerOrders.js";
 import { generateReport } from "./report.js";
 import {
@@ -87,12 +87,16 @@ async function runOnce() {
   }
 
   const signal = decide({ current: snapshot, previous, config });
-  const order = applyOrderSafetyGuard({
+  let order = applyOrderSafetyGuard({
     order: buildOrder({ signal, snapshot, config }),
     portfolio: snapshot.portfolio,
     price: snapshot.price,
     config
   });
+  if (order) {
+    const rules = await loadInstrumentRules(client, config.instrument);
+    if (isOrderBelowMinNotional(order, snapshot.price, rules)) order = null;
+  }
 
   const result = {
     ...snapshot,
@@ -485,7 +489,7 @@ function nextOpenBatchSellPrice(openBatches, takeProfitRisePct, instrumentRules)
       price: Number(batch.averagePrice || 0) * multiplier,
       quantity: roundDownQuantity(Number(batch.quantity || 0), instrumentRules)
     }))
-    .filter(({ price, quantity }) => quantity > 0 && !(Number(instrumentRules.minNotional || 0) > 0 && quantity * price < Number(instrumentRules.minNotional)))
+    .filter(({ price, quantity }) => quantity > 0 && !isOrderBelowMinNotional({ quantity }, price, instrumentRules))
     .map(({ price }) => price)
     .filter((price) => Number.isFinite(price) && price > 0);
   return prices.length ? Math.min(...prices) : null;

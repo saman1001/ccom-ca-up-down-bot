@@ -15,19 +15,61 @@ export async function loadInstrumentRules(client, instrument) {
       return item.instrument_name === instrument || item.symbol === instrument || item.i === instrument;
     });
 
-    if (!row) return DEFAULT_INSTRUMENT_RULES;
-
-    return {
-      quantityDecimals: numberField(row, ["quantity_decimals", "quantity_decimal", "qty_decimals"], DEFAULT_INSTRUMENT_RULES.quantityDecimals),
-      priceDecimals: numberField(row, ["price_decimals", "price_decimal", "quote_decimals"], DEFAULT_INSTRUMENT_RULES.priceDecimals),
-      priceTickSize: numberField(row, ["price_tick_size", "tick_size"], DEFAULT_INSTRUMENT_RULES.priceTickSize),
-      quantityTickSize: numberField(row, ["qty_tick_size", "quantity_tick_size"], DEFAULT_INSTRUMENT_RULES.quantityTickSize),
-      minQuantity: numberField(row, ["min_quantity", "min_qty", "qty_tick_size", "quantity_tick_size"], DEFAULT_INSTRUMENT_RULES.minQuantity),
-      minNotional: numberField(row, ["min_notional", "min_order_value", "min_order_amount"], DEFAULT_INSTRUMENT_RULES.minNotional)
-    };
+    return parseInstrumentRules(instrument, row);
   } catch {
-    return DEFAULT_INSTRUMENT_RULES;
+    return parseInstrumentRules(instrument);
   }
+}
+
+export function parseInstrumentRules(instrument, row = {}) {
+  let minNotional = minimumNotionalFloor(instrument);
+  for (const field of ["min_notional", "min_order_value", "min_order_amount"]) {
+    const value = Number(row[field]);
+    if (Number.isFinite(value) && value > minNotional) minNotional = value;
+  }
+  return {
+    quantityDecimals: numberField(row, ["quantity_decimals", "quantity_decimal", "qty_decimals"], DEFAULT_INSTRUMENT_RULES.quantityDecimals),
+    priceDecimals: numberField(row, ["price_decimals", "price_decimal", "quote_decimals"], DEFAULT_INSTRUMENT_RULES.priceDecimals),
+    priceTickSize: numberField(row, ["price_tick_size", "tick_size"], DEFAULT_INSTRUMENT_RULES.priceTickSize),
+    quantityTickSize: numberField(row, ["qty_tick_size", "quantity_tick_size"], DEFAULT_INSTRUMENT_RULES.quantityTickSize),
+    minQuantity: numberField(row, ["min_quantity", "min_qty", "qty_tick_size", "quantity_tick_size"], DEFAULT_INSTRUMENT_RULES.minQuantity),
+    minNotional
+  };
+}
+
+export function isOrderBelowMinNotional(order, price, rules) {
+  if (!order) return false;
+  const minimum = Math.max(minimumNotionalFloor(order.instrument_name), Number(rules?.minNotional) || 0);
+  if (minimum <= 0) return false;
+  if (!Number.isFinite(minimum)) return true;
+  if (order.notional != null) {
+    const value = Number(order.notional);
+    return !Number.isFinite(value) || value < minimum;
+  }
+  const quantity = Number(order.quantity);
+  const unitPrice = Number(order.price ?? price);
+  if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) return true;
+
+  // Compare in decimal units so an order exactly at the minimum is eligible.
+  const size = decimalParts(quantity);
+  const quote = decimalParts(unitPrice);
+  const limit = decimalParts(minimum);
+  const orderScale = size.scale + quote.scale;
+  const scale = Math.max(orderScale, limit.scale);
+  const orderUnits = size.units * quote.units * 10n ** BigInt(scale - orderScale);
+  const minimumUnits = limit.units * 10n ** BigInt(scale - limit.scale);
+  return orderUnits < minimumUnits;
+}
+
+function decimalParts(value) {
+  const [mantissa, exponent = "0"] = String(value).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  return { units: BigInt(whole + fraction), scale: fraction.length - Number(exponent) };
+}
+
+// Crypto.com enforces a 1 USD spot minimum even when CRO_USD metadata omits it.
+function minimumNotionalFloor(instrument) {
+  return instrument === "CRO_USD" ? 1 : DEFAULT_INSTRUMENT_RULES.minNotional;
 }
 
 export function formatOrderQuantity(quantity, rules, mode = "floor") {
@@ -83,14 +125,11 @@ function trimQuantity(quantity, decimals) {
 function roundByTickOrDecimals({ value, tickSize, decimals, mode }) {
   if (!Number.isFinite(value) || value <= 0) return 0;
 
-  if (Number.isFinite(tickSize) && tickSize > 0) {
-    const scaled = value / tickSize;
-    const rounded = mode === "ceil" ? Math.ceil(scaled) : Math.floor(scaled);
-    return rounded * tickSize;
-  }
-
-  const factor = 10 ** decimals;
-  const scaled = value * factor;
+  const step = Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 10 ** -decimals;
+  const scaled = value / step;
+  // Division can put an already valid decimal price just below or above its tick.
+  const nearestTick = Number((Math.round(scaled) * step).toFixed(decimals));
+  if (nearestTick === value) return value;
   const rounded = mode === "ceil" ? Math.ceil(scaled) : Math.floor(scaled);
-  return rounded / factor;
+  return rounded * step;
 }

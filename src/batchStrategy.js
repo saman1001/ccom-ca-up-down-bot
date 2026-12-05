@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { formatOrderQuantity, roundDownQuantity } from "./instrumentRules.js";
+import { formatOrderQuantity, isOrderBelowMinNotional, roundDownQuantity } from "./instrumentRules.js";
 import { saveStateSqlite } from "./sqliteStore.js";
 
 function batchFilePath(logDir) {
@@ -47,16 +47,6 @@ export function buildBatchPlan({ batches, dustBank, instrumentRules, price, conf
         });
         continue;
       }
-      if (isBelowMinNotional(quantityToBuy, price, instrumentRules)) {
-        actions.push({
-          kind: "HOLD_BELOW_MIN_NOTIONAL",
-          batchId: batch.id,
-          order: null,
-          reason: "Batch buy value is below the instrument minimum notional."
-        });
-        continue;
-      }
-
       actions.push({
         kind: "AVERAGE_DOWN",
         batchId: batch.id,
@@ -81,16 +71,6 @@ export function buildBatchPlan({ batches, dustBank, instrumentRules, price, conf
         });
         continue;
       }
-      if (isBelowMinNotional(sellQuantity, price, instrumentRules)) {
-        actions.push({
-          kind: "HOLD_BELOW_MIN_NOTIONAL",
-          batchId: batch.id,
-          order: null,
-          reason: "Batch sell value is below the instrument minimum notional."
-        });
-        continue;
-      }
-
       actions.push({
         kind: "TAKE_PROFIT",
         batchId: batch.id,
@@ -108,7 +88,7 @@ export function buildBatchPlan({ batches, dustBank, instrumentRules, price, conf
 
   if (dustBank?.quantity >= config.dustSellQuantity) {
     const dustSellQuantity = roundDownQuantity(dustBank.quantity, instrumentRules);
-    if (dustSellQuantity >= config.dustSellQuantity && !isBelowMinNotional(dustSellQuantity, price, instrumentRules)) {
+    if (dustSellQuantity >= config.dustSellQuantity) {
       actions.push({
         kind: "DUST_SELL",
         batchId: null,
@@ -172,15 +152,27 @@ export function buildBatchPlan({ batches, dustBank, instrumentRules, price, conf
     }
   }
 
-  return {
-    at: now,
-    actions
-  };
+  const plan = { at: now, actions };
+  // Maker orders are checked once their rounded limit prices are known.
+  return config.orderMode === "maker" ? plan : applyBatchOrderMinimums(plan, instrumentRules, price);
 }
 
-function isBelowMinNotional(quantity, price, instrumentRules) {
-  const minNotional = Number(instrumentRules.minNotional || 0);
-  return minNotional > 0 && quantity * price < minNotional;
+export function applyBatchOrderMinimums(plan, instrumentRules, marketPrice) {
+  const actions = [];
+  for (const action of plan.actions) {
+    if (!isOrderBelowMinNotional(action.order, marketPrice, instrumentRules)) {
+      actions.push(action);
+    } else if (action.kind !== "DUST_SELL") {
+      actions.push({
+        kind: "HOLD_BELOW_MIN_NOTIONAL",
+        originalKind: action.kind,
+        batchId: action.batchId,
+        order: null,
+        reason: `Batch ${action.order.side.toLowerCase()} value is below the instrument minimum notional.`
+      });
+    }
+  }
+  return { ...plan, actions };
 }
 
 function buildBaseBuyAction({ config, batchQuantity, kind, reason }) {

@@ -1,3 +1,4 @@
+import { applyBatchOrderMinimums } from "./batchStrategy.js";
 import { formatOrderPrice } from "./instrumentRules.js";
 
 export async function applyMakerPricesToPlan({ client, plan, config, instrumentRules }) {
@@ -25,11 +26,12 @@ export async function applyMakerPricesToPlan({ client, plan, config, instrumentR
     };
   }
 
-  return {
+  const pricedPlan = {
     ...plan,
     makerBook: sanitizeBookSummary(book, level, spreadPct),
     actions: plan.actions.map((action) => applyMakerPriceToAction({ action, book, level, config, instrumentRules }))
   };
+  return applyBatchOrderMinimums(pricedPlan, instrumentRules);
 }
 
 async function loadOrderBook({ client, instrument, depth }) {

@@ -40,6 +40,8 @@ export function loadConfig() {
     env === "uat"
       ? "https://uat-api.3ona.co/exchange/v1"
       : "https://api.crypto.com/exchange/v1";
+  const instrument = process.env.INSTRUMENT || "BTC_USD";
+  const defaultPriceBlockHours = ["CRO_USD", "NMR_USD"].includes(instrument) ? 168 : 0;
 
   return {
     apiKey: process.env.CCOM_API_KEY || "",
@@ -48,7 +50,7 @@ export function loadConfig() {
     baseUrl,
     dryRun: boolEnv("DRY_RUN", true),
     enableTrading: boolEnv("ENABLE_TRADING", false),
-    instrument: process.env.INSTRUMENT || "BTC_USD",
+    instrument,
     baseAsset: process.env.BASE_ASSET || "BTC",
     quoteAsset: process.env.QUOTE_ASSET || "USD",
     strategy: process.env.STRATEGY || "updown",
@@ -63,7 +65,7 @@ export function loadConfig() {
     forceBaseBuyWeeklyLimit: numberEnv("FORCE_BASE_BUY_WEEKLY_LIMIT", 0),
     minQuoteBalance: numberEnv("MIN_QUOTE_BALANCE", 0),
     maxSuspiciousPriceMovePct: numberEnv("MAX_SUSPICIOUS_PRICE_MOVE_PCT", 25),
-    maxSuspiciousPriceBlockHours: numberEnv("MAX_SUSPICIOUS_PRICE_BLOCK_HOURS", process.env.INSTRUMENT === "NMR_USD" ? 168 : 0),
+    maxSuspiciousPriceBlockHours: numberEnv("MAX_SUSPICIOUS_PRICE_BLOCK_HOURS", defaultPriceBlockHours),
     averageDownDropPct: numberEnv("AVERAGE_DOWN_DROP_PCT", 10),
     takeProfitRisePct: numberEnv("TAKE_PROFIT_RISE_PCT", 5),
     buyBaseBatchEveryRun: boolEnv("BUY_BASE_BATCH_EVERY_RUN", true),

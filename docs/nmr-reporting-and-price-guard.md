@@ -1,14 +1,15 @@
-# NMR price guard and email reporting
+# CRO and NMR price guard and email reporting
 
-`MAX_SUSPICIOUS_PRICE_BLOCK_HOURS` controls how long a price-movement block
-lasts. The default is 168 hours (7 days) for NMR_USD and 0 (no expiry) for other pairs.
-The existing percentage threshold remains unchanged.
+`MAX_SUSPICIOUS_PRICE_BLOCK_HOURS` sets the timeout for a pair. It defaults to
+168 hours (7 days) for CRO_USD and NMR_USD. Other pairs default to 0 hours
+(no expiry). The default price-movement threshold is 25%.
 
-The timer starts at the first blocked run after installation, not at the last
-successful snapshot. It persists in `logs/<pair>/price-guard-state.json` across
-restarts. After expiry, the next scheduled run may continue even if the price
-remains outside the threshold. A new successful snapshot becomes the reference
-for subsequent checks. Invalid prices and balances are still rejected.
+The first blocked run with the timeout enabled starts the timer in
+`logs/<pair>/price-guard-state.json`. It survives restarts. A price back
+within the threshold clears the block immediately. At or after expiry, the
+next scheduled run may trade even if the price is still outside the threshold.
+A successful snapshot then supplies the next reference price. Invalid prices
+and balances still block the run.
 
 Watch mode now handles failures on the initial run in the same way as failures
 on subsequent scheduled runs, avoiding a systemd restart loop.

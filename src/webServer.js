@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CryptoComClient } from "./cryptoComClient.js";
 import { loadDotEnv } from "./config.js";
-import { DEFAULT_INSTRUMENT_RULES } from "./instrumentRules.js";
+import { DEFAULT_INSTRUMENT_RULES, parseInstrumentRules } from "./instrumentRules.js";
 import { extractBalances, extractTickerPrice } from "./portfolio.js";
 import { buildDashboardPayload } from "./webData.js";
 import { manualCashFlowId } from "./cashFlows.js";
@@ -802,14 +802,7 @@ async function loadPublicInstrumentInfo(instrument) {
 
   if (!row) throw httpError(404, `${instrument} was not found in Crypto.com public instruments.`);
 
-  const rules = {
-    quantityDecimals: numberField(row, ["quantity_decimals", "quantity_decimal", "qty_decimals"], DEFAULT_INSTRUMENT_RULES.quantityDecimals),
-    priceDecimals: numberField(row, ["price_decimals", "price_decimal", "quote_decimals"], DEFAULT_INSTRUMENT_RULES.priceDecimals),
-    priceTickSize: numberField(row, ["price_tick_size", "tick_size"], DEFAULT_INSTRUMENT_RULES.priceTickSize),
-    quantityTickSize: numberField(row, ["qty_tick_size", "quantity_tick_size"], DEFAULT_INSTRUMENT_RULES.quantityTickSize),
-    minQuantity: numberField(row, ["min_quantity", "min_qty", "qty_tick_size", "quantity_tick_size"], DEFAULT_INSTRUMENT_RULES.minQuantity),
-    minNotional: numberField(row, ["min_notional", "min_order_value", "min_order_amount"], DEFAULT_INSTRUMENT_RULES.minNotional)
-  };
+  const rules = parseInstrumentRules(instrument, row);
 
   const warnings = [];
   let lastPrice = null;
@@ -866,14 +859,6 @@ function normalizeInstrumentRows(data) {
   if (Array.isArray(data?.instruments)) return data.instruments;
   if (data) return [data];
   return [];
-}
-
-function numberField(row, names, fallback) {
-  for (const name of names) {
-    const value = Number(row[name]);
-    if (Number.isFinite(value)) return value;
-  }
-  return fallback;
 }
 
 function roundUpByRules(value, rules) {

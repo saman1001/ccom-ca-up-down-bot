@@ -4,6 +4,21 @@ Tento navod neobsahuje API kluce, secrety, presnu IP adresu ani obsah `.env` sub
 
 ## Aktualizacia kodu
 
+### Minimum objednávky a cenová poistka CRO/USD
+
+Po pushnutí verzie spusti z lokálneho repozitára `node scripts/deploy-cro-guards.mjs`.
+Cieľ SSH číta zo súkromného súboru `.env.deploy`, ktorý používa aj nasadenie
+e-mailov. Skript porovná pôvodné verzie šiestich zdrojových súborov a uloží ich
+do zálohy `backups/cro-guards-*` na VPS.
+
+V izolovanom priečinku overí syntax a spustí oba testy poistiek. Potom nahrá
+zdrojové súbory z lokálneho commitu, reštartuje webový prehľad a overí, že
+vyžaduje prihlásenie. Až potom reštartuje službu CRO. Z nového spojenia SSH
+skontroluje kontrolné súčty aj nové procesy. Pri opakovaní toho istého
+nasadenia preskočí už aktivované služby.
+
+### Manuálna aktualizácia repozitára
+
 ```bash
 cd /opt/ccom-ca-up-down-bot
 node src/backup-logs.js
